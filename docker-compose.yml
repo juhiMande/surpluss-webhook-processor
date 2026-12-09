@@ -1,0 +1,95 @@
+# docker compose up --build
+#   API          http://localhost:3000
+#   Ops page     http://localhost:3001
+#   Postgres     localhost:5433 (host port 5433 to avoid clashing with a local Postgres)
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql://webhook_user:local_dev_password@postgres:5432/webhook_db
+  MAX_ATTEMPTS: 5
+  RETRY_BASE_DELAY_MS: 1000
+  RETRY_MAX_DELAY_MS: 30000
+  WORKER_LEASE_MS: 15000
+  WORKER_HEARTBEAT_MS: 5000
+  WORKER_CONCURRENCY: 4
+
+x-worker: &worker
+  build: ./backend
+  image: surpluss-webhook-backend
+  command: ["node", "dist/worker.main.js"]
+  restart: unless-stopped
+  # Longer than WORKER_SHUTDOWN_GRACE_MS (8s) so `docker stop` can release in-flight events.
+  stop_grace_period: 15s
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: surpluss-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: webhook_user
+      POSTGRES_PASSWORD: local_dev_password
+      POSTGRES_DB: webhook_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U webhook_user -d webhook_db"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    build: ./backend
+    image: surpluss-webhook-backend
+    command: ["node", "dist/migrate.main.js"]
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: ./backend
+    image: surpluss-webhook-backend
+    container_name: surpluss-api
+    command: ["node", "dist/main.js"]
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      <<: *backend-env
+      PORT: 3000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker-1:
+    <<: *worker
+    container_name: surpluss-worker-1
+    environment:
+      <<: *backend-env
+      WORKER_NAME: worker-1
+
+  worker-2:
+    <<: *worker
+    container_name: surpluss-worker-2
+    environment:
+      <<: *backend-env
+      WORKER_NAME: worker-2
+
+  web:
+    build: ./frontend
+    container_name: surpluss-web
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      API_URL: http://api:3000
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
