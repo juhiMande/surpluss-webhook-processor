@@ -16,11 +16,7 @@ export class WebhookController {
     @Inject(EventsRepository) private readonly events: EventsRepository,
   ) {}
 
-  /**
-   * Persists the event, then acknowledges. 202 for new and duplicate deliveries
-   * alike: the sender only needs to know we have it. Processing happens in the
-   * worker containers, never in this request.
-   */
+  // save first, then 202 (same for duplicates). workers do the processing.
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
   async receive(@Body() dto: CreateWebhookDto) {

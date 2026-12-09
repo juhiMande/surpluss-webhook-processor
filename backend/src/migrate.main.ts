@@ -1,11 +1,11 @@
 import { loadConfig } from './config.js';
 import { createDatabase, migrateToLatest } from './db/database.js';
 
-/** Run by the one-shot `migrate` service before the API and workers start. */
+// runs once (migrate service) before api + workers start
 async function main() {
   const db = createDatabase(loadConfig().databaseUrl, 1);
   try {
-    // Retry briefly in case Postgres is still accepting its first connections.
+    // postgres can be slow to accept connections on first boot, so retry a few times
     for (let i = 1; ; i++) {
       try {
         await migrateToLatest(db);

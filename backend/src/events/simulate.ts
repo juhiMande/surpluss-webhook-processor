@@ -1,14 +1,5 @@
-/**
- * The `data.simulate` contract:
- *   ok (or absent)          succeed
- *   fail_then_succeed:N     fail while attemptNumber <= N, then succeed
- *   always_fail             fail every attempt
- *   slow:N                  take N seconds, then succeed
- *
- * Anything else is a malformed event; retrying cannot fix it, so it is reported
- * as a non-retryable failure (the event goes straight to FAILED, and can still be
- * retried manually).
- */
+// data.simulate values: ok (default), fail_then_succeed:N, always_fail, slow:N
+// anything else = bad event, no point retrying -> goes straight to FAILED
 export type Simulation =
   | { kind: 'ok' }
   | { kind: 'fail_then_succeed'; failures: number }
@@ -47,8 +38,7 @@ export function parseSimulation(value: unknown): Simulation {
 
   let m = /^fail_then_succeed:(\d+)$/.exec(v);
   if (m) {
-    // Huge values parse to a very large number or Infinity; both simply mean
-    // "keeps failing", which is the correct behaviour.
+    // huge N -> Infinity, which just means it keeps failing (fine)
     return { kind: 'fail_then_succeed', failures: Number(m[1]) };
   }
 
@@ -61,7 +51,6 @@ export function parseSimulation(value: unknown): Simulation {
   };
 }
 
-/** Run the simulated downstream work for one attempt. Throws ProcessingError on failure. */
 export async function runSimulation(
   sim: Simulation,
   attemptNumber: number,
@@ -88,8 +77,8 @@ export async function runSimulation(
   }
 }
 
-// setTimeout overflows above 2^31-1 ms (~24.8 days) and fires immediately, so long
-// sleeps are split into chunks.
+// setTimeout max is 2^31-1 ms (~24.8 days), above that it fires immediately.
+// so sleep in chunks.
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export function abortableSleep(

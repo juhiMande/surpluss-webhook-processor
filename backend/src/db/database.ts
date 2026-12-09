@@ -5,7 +5,7 @@ import pg from 'pg';
 import { migrationProvider } from './migrations.js';
 import type { Database } from './schema.js';
 
-// Return BIGINT (e.g. attempt ids, COUNT(*)) as JS numbers; our values stay far below 2^53.
+// bigint/count -> number (values are small)
 pg.types.setTypeParser(pg.types.builtins.INT8, (v) => Number(v));
 
 export const DATABASE = Symbol('DATABASE');

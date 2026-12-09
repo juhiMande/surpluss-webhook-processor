@@ -23,7 +23,7 @@ const STATUSES: EventStatus[] = [
   'FAILED',
 ];
 
-/** Read side for the operations page and demo scripts, plus manual retry. */
+// endpoints used by the ops page + demo script
 @Controller()
 export class EventsController {
   constructor(

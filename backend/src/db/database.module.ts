@@ -11,7 +11,7 @@ import { EventsRepository } from '../events/events.repository.js';
 import { createDatabase, DATABASE } from './database.js';
 import type { Database } from './schema.js';
 
-/** Provides config, the Kysely instance and the repository to both the API and the workers. */
+// shared by api and workers
 @Global()
 @Module({
   providers: [

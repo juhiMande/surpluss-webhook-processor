@@ -1,7 +1,7 @@
 # docker compose up --build
 #   API          http://localhost:3000
 #   Ops page     http://localhost:3001
-#   Postgres     localhost:5433 (host port 5433 to avoid clashing with a local Postgres)
+#   Postgres     localhost:5433
 
 x-backend-env: &backend-env
   DATABASE_URL: postgresql://webhook_user:local_dev_password@postgres:5432/webhook_db
@@ -17,7 +17,7 @@ x-worker: &worker
   image: surpluss-webhook-backend
   command: ["node", "dist/worker.main.js"]
   restart: unless-stopped
-  # Longer than WORKER_SHUTDOWN_GRACE_MS (8s) so `docker stop` can release in-flight events.
+  # > WORKER_SHUTDOWN_GRACE_MS (8s) so docker stop can release running events
   stop_grace_period: 15s
   depends_on:
     migrate:
@@ -25,7 +25,7 @@ x-worker: &worker
 
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16-alpine
     container_name: surpluss-postgres
     restart: unless-stopped
     environment:
@@ -35,7 +35,7 @@ services:
     ports:
       - "5433:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U webhook_user -d webhook_db"]
       interval: 2s
@@ -92,4 +92,4 @@ services:
       - api
 
 volumes:
-  pgdata:
+  postgres_data:

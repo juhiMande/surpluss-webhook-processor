@@ -30,7 +30,7 @@ export type RunOutcome =
 export const LEASE_LOST = 'lease-lost';
 export const SHUTDOWN = 'shutdown';
 
-/** Exponential backoff with jitter (50-100% of the nominal delay). */
+// exponential backoff, capped, with jitter (50-100%)
 export function backoffDelay(
   cycleAttempt: number,
   baseMs: number,
@@ -41,11 +41,8 @@ export function backoffDelay(
   return Math.round(nominal * (0.5 + random() * 0.5));
 }
 
-/**
- * Claims one event and drives it through a single attempt, including the lease
- * heartbeat. Independent of Nest so the tests can run many of these side by side
- * against a real database.
- */
+// Claims one event and runs one attempt (with heartbeat).
+// Kept as a plain class so tests can run several of them against the db.
 export class EventProcessor {
   private readonly logger: Logger;
 
@@ -139,8 +136,8 @@ export class EventProcessor {
             controller.abort(LEASE_LOST);
           }
         })
-        // A failed heartbeat (e.g. DB blip) is not fatal: the next one may succeed,
-        // and if the lease does expire the fenced writes protect correctness.
+        // one failed heartbeat is ok, next one might work. if the lease really
+        // expires the fenced updates stop us from writing anyway
         .catch((e) =>
           this.logger.error(`${event.eventId}: heartbeat error: ${String(e)}`),
         )

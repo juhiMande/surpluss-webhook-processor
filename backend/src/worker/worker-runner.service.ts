@@ -12,17 +12,14 @@ import { EventProcessor } from '../events/event-processor.js';
 import { EventsRepository } from '../events/events.repository.js';
 import { abortableSleep } from '../events/simulate.js';
 
-/**
- * Runs WORKER_CONCURRENCY independent claim/process loops ("slots") in this
- * process. Each slot has its own worker id, e.g. `worker-1/3f9a/s0`, which is
- * what appears in locked_by and in the attempt history.
- */
+// Runs WORKER_CONCURRENCY loops in this process. Each loop gets its own id like
+// worker-1/3f9a/s0 (container / process / slot) - that's what shows in locked_by.
 @Injectable()
 export class WorkerRunnerService
   implements OnApplicationBootstrap, BeforeApplicationShutdown
 {
   private readonly logger = new Logger('WorkerRunner');
-  /** Random per-process suffix: a restarted container is a different worker. */
+  // random suffix so a restarted container counts as a new worker
   private readonly instance = randomBytes(2).toString('hex');
   private readonly stopPolling = new AbortController();
   private readonly abortInFlight = new AbortController();
@@ -58,7 +55,7 @@ export class WorkerRunnerService
         }
         if (outcome === 'idle') await this.idle(this.config.pollIntervalMs);
       } catch (err) {
-        // DB unavailable etc. Anything we had claimed is recovered via lease expiry.
+        // e.g. db down. anything we claimed gets picked up again after the lease expires
         this.logger.error(
           `${processor.workerId}: ${err instanceof Error ? err.stack : String(err)}`,
         );
@@ -71,7 +68,7 @@ export class WorkerRunnerService
     await abortableSleep(ms, this.stopPolling.signal).catch(() => undefined);
   }
 
-  /** SIGTERM (docker stop): stop claiming, let in-flight work finish, then release the rest. */
+  // docker stop: stop claiming, give running events some time, then release them
   async beforeApplicationShutdown(signal?: string) {
     this.logger.log(
       `shutdown (${signal ?? 'no signal'}): ${this.inFlight} attempt(s) in flight`,

@@ -13,7 +13,7 @@ export type AttemptResult =
   | 'RUNNING'
   | 'SUCCEEDED'
   | 'FAILED'
-  // The worker vanished (lease expired) or was shut down mid-attempt.
+  // worker died (lease expired) or was shut down
   | 'ABANDONED';
 
 export interface WebhookPayload {
@@ -34,9 +34,9 @@ export interface WebhookEventsTable {
   type: string;
   payload: JSONColumnType<WebhookPayload>;
   status: Generated<EventStatus>;
-  /** Total attempts ever started. Also the attempt number of the latest attempt. */
+  // total attempts ever = number of the latest attempt
   attempt_count: Generated<number>;
-  /** Attempts started in the current retry cycle; compared against MAX_ATTEMPTS. */
+  // attempts in current cycle, checked against MAX_ATTEMPTS
   cycle_attempts: Generated<number>;
   available_at: Generated<Date>;
   locked_by: string | null;

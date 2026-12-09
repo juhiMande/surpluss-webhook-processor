@@ -1,5 +1,4 @@
-// Server-only helpers for talking to the NestJS API. The browser never calls the
-// API directly, so no CORS setup is needed; inside Docker this is http://api:3000.
+// only called server side, so no CORS needed. in docker API_URL is http://api:3000
 export const API_URL = process.env.API_URL ?? 'http://localhost:3000';
 
 export type EventStatus = 'RECEIVED' | 'PROCESSING' | 'RETRY_WAIT' | 'PROCESSED' | 'FAILED';

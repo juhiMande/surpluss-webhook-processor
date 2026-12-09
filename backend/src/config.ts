@@ -1,26 +1,19 @@
-/**
- * All runtime configuration, read once from the environment.
- * Every value has a sensible default so `docker compose up` works with no .env file.
- */
+// env config. everything has a default so compose works without a .env
 export interface AppConfig {
   databaseUrl: string;
   port: number;
-  /** Attempts allowed per retry cycle (a manual retry starts a fresh cycle). */
+  // per retry cycle, manual retry resets it
   maxAttempts: number;
-  /** Backoff: delay = min(base * 2^(n-1), max), with jitter. */
   retryBaseDelayMs: number;
   retryMaxDelayMs: number;
-  /** How long a claim is valid without a heartbeat. */
   leaseMs: number;
-  /** How often a worker extends the lease of the event it is processing. */
   heartbeatMs: number;
-  /** How long an idle worker slot waits before polling again. */
   pollIntervalMs: number;
-  /** Concurrent processing slots inside one worker process. */
+  // parallel loops per worker process
   workerConcurrency: number;
-  /** Human-readable worker name (the container name in Docker Compose). */
+  // container name, e.g. worker-1
   workerName: string;
-  /** On SIGTERM, how long to let in-flight events finish before releasing them. */
+  // on SIGTERM wait this long before releasing in-flight events
   shutdownGraceMs: number;
 }
 

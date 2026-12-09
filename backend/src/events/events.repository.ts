@@ -7,14 +7,8 @@ import type {
   WebhookPayload,
 } from '../db/schema.js';
 
-/**
- * Identifies one specific attempt held by one specific worker.
- *
- * Every write a worker makes after claiming is conditional on the fence still
- * matching (status = PROCESSING, same worker, same attempt number). If the lease
- * expired and someone else re-claimed the event, attempt_count has moved on, so a
- * "zombie" worker's late writes match zero rows and are discarded.
- */
+// Every update after claiming checks: still PROCESSING + same worker + same attempt no.
+// If another worker took over, attempt_count changed, so the old worker's updates hit 0 rows.
 export interface Fence {
   eventId: string;
   workerId: string;
@@ -24,9 +18,8 @@ export interface Fence {
 export interface ClaimedEvent extends Fence {
   type: string;
   payload: WebhookPayload;
-  /** Attempts used in the current retry cycle, including this one. */
   cycleAttempts: number;
-  /** Set when this claim recovered an event from a worker whose lease expired. */
+  // set if we took this over from a dead worker
   recoveredFrom: string | null;
 }
 
@@ -48,11 +41,8 @@ export type FailureOutcome = 'RETRY_WAIT' | 'FAILED' | 'LOST';
 export class EventsRepository {
   constructor(private readonly db: Kysely<Database>) {}
 
-  /**
-   * Persist an incoming webhook. The first payload for an eventId wins; later
-   * deliveries only bump a counter. Safe under concurrent identical requests
-   * because the primary key makes the INSERT race-free.
-   */
+  // first payload wins, duplicates only increase the counter.
+  // event_id is the PK so concurrent inserts can't both succeed.
   async ingest(payload: WebhookPayload): Promise<{ duplicate: boolean }> {
     const row = await sql<{ inserted: boolean }>`
       INSERT INTO webhook_events (event_id, type, payload)
@@ -64,13 +54,8 @@ export class EventsRepository {
     return { duplicate: !row.rows[0].inserted };
   }
 
-  /**
-   * Atomically claim the next ready event (or one whose lease expired).
-   *
-   * FOR UPDATE SKIP LOCKED means concurrent claimers never block on, or both
-   * receive, the same row: whoever locks it first owns it until commit, and by
-   * then its status is PROCESSING with a fresh lease, so it no longer matches.
-   */
+  // Claim next ready event, or one with an expired lease.
+  // SKIP LOCKED: if another worker has the row locked we just skip it.
   async claimNext(
     workerId: string,
     leaseMs: number,
@@ -99,9 +84,8 @@ export class EventsRepository {
       let recoveredFrom: string | null = null;
 
       if (row.status === 'PROCESSING') {
-        // The previous owner stopped heartbeating (crashed, killed, partitioned).
-        // Its attempt never committed: completion is a single transaction, so if it
-        // had written processed_orders the event would already be PROCESSED.
+        // previous worker died. it can't have written processed_orders, otherwise
+        // the event would be PROCESSED already (same transaction)
         recoveredFrom = row.locked_by;
         await trx
           .updateTable('processing_attempts')
@@ -115,8 +99,8 @@ export class EventsRepository {
           .where('result', '=', 'RUNNING')
           .execute();
 
-        // The abandoned attempt counts against the budget, otherwise an event that
-        // reliably crashes its worker would be retried forever.
+        // crashed attempts count too, otherwise an event that always crashes
+        // the worker would loop forever
         if (row.cycle_attempts >= maxAttempts) {
           await trx
             .updateTable('webhook_events')
@@ -178,30 +162,22 @@ export class EventsRepository {
     });
   }
 
-  /** Extend the lease. Returns false if this worker no longer owns the attempt. */
+  // false = we lost the event
   async heartbeat(fence: Fence, leaseMs: number): Promise<boolean> {
     const res = await this.fenced(
-      this.db
-        .updateTable('webhook_events')
-        .set({
-          lease_expires_at: sql`now() + ${leaseMs} * interval '1 millisecond'`,
-        }),
+      this.db.updateTable('webhook_events').set({
+        lease_expires_at: sql`now() + ${leaseMs} * interval '1 millisecond'`,
+      }),
       fence,
     ).executeTakeFirst();
     return res.numUpdatedRows === 1n;
   }
 
-  /**
-   * Perform the business action and mark the event done in ONE transaction.
-   *
-   * There is therefore no state where processed_orders has a row but the event is
-   * not PROCESSED (or vice versa): a crash at any point before COMMIT rolls back
-   * both, and recovery simply re-runs the attempt. The primary key on
-   * processed_orders.event_id is a second, independent guard.
-   */
+  // Insert processed_orders + mark PROCESSED in the same transaction, so a crash
+  // can't leave one without the other. PK on processed_orders.event_id as backup.
   async complete(fence: Fence, orderId: string): Promise<'PROCESSED' | 'LOST'> {
     return this.db.transaction().execute(async (trx) => {
-      // Takes the row lock and validates ownership before doing any work.
+      // check we still own it (also locks the row)
       const owned = await this.fenced(
         trx.updateTable('webhook_events').set({
           status: 'PROCESSED',
@@ -226,7 +202,6 @@ export class EventsRepository {
     });
   }
 
-  /** Record a failed attempt and either schedule a retry or mark the event FAILED. */
   async fail(fence: Fence, input: FailureInput): Promise<FailureOutcome> {
     const giveUp = !input.retryable || input.cycleAttempts >= input.maxAttempts;
     return this.db.transaction().execute(async (trx) => {
@@ -249,10 +224,8 @@ export class EventsRepository {
     });
   }
 
-  /**
-   * Hand an in-flight event back during graceful shutdown. The attempt is marked
-   * ABANDONED and refunded from the retry budget, since the event itself did not fail.
-   */
+  // used on shutdown: give the event back, and don't count the attempt
+  // since the event itself didn't fail
   async release(fence: Fence, reason: string): Promise<boolean> {
     return this.db.transaction().execute(async (trx) => {
       const owned = await this.fenced(
@@ -273,7 +246,7 @@ export class EventsRepository {
     });
   }
 
-  /** Give a permanently failed event a fresh retry budget. Attempt numbers keep counting up. */
+  // fresh budget, attempt numbers keep going up
   async manualRetry(
     eventId: string,
   ): Promise<'QUEUED' | 'NOT_FOUND' | 'NOT_FAILED'> {
@@ -300,7 +273,7 @@ export class EventsRepository {
     return exists ? 'NOT_FAILED' : 'NOT_FOUND';
   }
 
-  // ---------------------------------------------------------------- read side
+  // --- reads (ops page) ---
 
   async listEvents(opts: {
     status?: EventStatus;
@@ -394,7 +367,7 @@ export class EventsRepository {
     };
   }
 
-  // ---------------------------------------------------------------- helpers
+  // --- helpers ---
 
   private fenced<QB extends { where: (...args: any[]) => any }>(
     qb: QB,

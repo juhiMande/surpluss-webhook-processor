@@ -56,7 +56,7 @@ describe('simulate contract', () => {
 
   it('slow sleeps are abortable (lease loss / shutdown) and do not overflow timers', async () => {
     const ctrl = new AbortController();
-    // 30 days > setTimeout's 24.8 day limit; must not resolve immediately.
+    // 30 days is over the setTimeout limit, should NOT resolve straight away
     const p = abortableSleep(30 * 24 * 3600 * 1000, ctrl.signal);
     let settled = false;
     p.catch(() => undefined).finally(() => (settled = true));

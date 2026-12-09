@@ -1,11 +1,5 @@
-/**
- * Reproduces the demonstration scenarios from the brief against a running stack.
- *
- *   docker compose exec api node dist/cli/demo.js <scenario>
- *
- * Scenarios: duplicate | temporary | permanent | parallel | crash | awkward | burst | all
- *            show <eventId>
- */
+// demo scenarios from the assessment
+// usage: docker compose exec api node dist/cli/demo.js <scenario>
 const API =
   process.env.DEMO_API_URL ?? `http://localhost:${process.env.PORT ?? 3000}`;
 const run = Date.now().toString(36);
@@ -101,7 +95,7 @@ function printEvent(e: EventDetail) {
   }
 }
 
-// ---------------------------------------------------------------- scenarios
+// --- scenarios ---
 
 async function duplicate() {
   title(
@@ -281,7 +275,7 @@ async function burst() {
       `latency p50=${pct(latencies, 50)}ms p95=${pct(latencies, 95)}ms max=${latencies.at(-1)}ms`,
   );
 
-  // While workers chew through the backlog, keep probing the API.
+  // keep hitting the api while workers process, to check it stays responsive
   const probes: number[] = [];
   for (;;) {
     const s0 = Date.now();

@@ -1,10 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Migration, MigrationProvider } from 'kysely/migration';
 
-/**
- * Migrations live in code (not loaded from disk) so the compiled bundle is
- * self-contained and the same list is used by the `migrate` container and tests.
- */
+// migrations kept in code so dist/ works on its own and tests use the same ones
 const migrations: Record<string, Migration> = {
   '001_init': {
     async up(db: Kysely<any>) {
@@ -26,14 +23,14 @@ const migrations: Record<string, Migration> = {
           received_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
           updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
           completed_at          TIMESTAMPTZ,
-          -- A PROCESSING row always has an owner and a lease; nothing else does.
+          -- PROCESSING <=> has owner + lease
           CONSTRAINT processing_has_lease CHECK (
             (status = 'PROCESSING') = (locked_by IS NOT NULL AND lease_expires_at IS NOT NULL)
           )
         )
       `.execute(db);
 
-      // Partial indexes: workers only ever scan claimable rows.
+      // partial indexes for the claim query
       await sql`
         CREATE INDEX webhook_events_ready_idx ON webhook_events (available_at)
         WHERE status IN ('RECEIVED', 'RETRY_WAIT')
@@ -46,8 +43,7 @@ const migrations: Record<string, Migration> = {
         db,
       );
 
-      // The business table. event_id as PRIMARY KEY is the hard guarantee that an
-      // event can produce at most one row, whatever happens in application code.
+      // event_id is PK -> max one row per event no matter what
       await sql`
         CREATE TABLE processed_orders (
           event_id      TEXT PRIMARY KEY REFERENCES webhook_events(event_id),
