@@ -6,3 +6,9 @@ coverage
 .env
 .DS_Store
 old-prisma-version-backup.tgz
+
+# editor / tool config
+.claude/
+.agents/
+AGENTS.md
+CLAUDE.md
